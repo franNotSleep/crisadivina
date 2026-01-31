@@ -1,8 +1,8 @@
 run:
-	go run main.go
+	go run .
 
 build:
-	go build main.go -o crisadivina
+	go build -o crisadivina .
 
 clean:
 	rm crisadivina
