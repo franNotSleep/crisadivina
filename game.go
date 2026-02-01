@@ -34,18 +34,28 @@ func (p *Player) setClosestGuess(guess int, target int) {
 }
 
 type Game struct {
-	ID       string
-	Players  []*Player
-	target   int
-	Winner   *Player
-	MaxTries int
+	ID          string
+	Players     []*Player
+	target      int
+	Winner      *Player
+	MaxTries    int
+	NewPlayerCh chan Player
+	EndGameCh   chan any
 }
 
 var gamesDB = make(map[string]*Game)
 
 func NewGame(min int, max int) *Game {
 	target := rand.IntN(max-min) + min
-	game := &Game{ID: ulidString(), Winner: nil, MaxTries: 3, Players: []*Player{}, target: target}
+	game := &Game{
+		ID:          ulidString(),
+		Winner:      nil,
+		MaxTries:    3,
+		Players:     []*Player{},
+		target:      target,
+		NewPlayerCh: make(chan Player),
+		EndGameCh:   make(chan any),
+	}
 	gamesDB[game.ID] = game
 	return game
 }
@@ -57,6 +67,8 @@ func GetGame(gameId string) *Game {
 func (g *Game) JoinGame(playerName string) *Player {
 	player := createPlayer(playerName)
 	g.Players = append(g.Players, player)
+	fmt.Printf("Sending Player: %+v\n", player)
+	g.NewPlayerCh <- *player
 
 	return player
 }
