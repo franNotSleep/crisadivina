@@ -18,6 +18,8 @@ var (
 
 func serveWs(w http.ResponseWriter, r *http.Request) {
 	gameId := r.PathValue("gameID")
+	playerId := r.PathValue("playerID")
+
 	code := gameId[len(gameId)-5:]
 
 	ws, err := upgrader.Upgrade(w, r, nil)
@@ -26,41 +28,22 @@ func serveWs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	game := codeMapGame[code]
-	fmt.Printf("Listening for game: %+v\n", game)
+	game, ok := codeMapGame[code]
 
-	for player := range game.NewPlayerCh {
-		fmt.Printf("Received: %+v\n", player)
-		var data = struct {
-			PlayerID   string
-			PlayerName string
-		}{
-			player.ID,
-			player.Name,
-		}
-
-		writer, err := ws.NextWriter(websocket.TextMessage)
-		if err != nil {
-			fmt.Printf("Error: %+v\n", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
-		err = newPlayerTemplate.Execute(writer, &data)
-		if err != nil {
-			fmt.Printf("Error Executing: %+v\n", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
-		writer.Close()
+	if !ok {
+		fmt.Printf("Game was not found.")
+		return;
 	}
+
+	p := game.GetPlayer(playerId)
+	p.SetConn(ws)
+	fmt.Printf("Listening for game: %+v\n", game)
 }
 
 func main() {
 	fs := http.FileServer(http.Dir("./static"))
 	http.Handle("/static/", http.StripPrefix("/static/", fs))
-	http.HandleFunc("/ws/{gameID}", serveWs)
+	http.HandleFunc("/ws/{gameID}/{playerID}", serveWs)
 
 	http.HandleFunc("POST /create-match", func(w http.ResponseWriter, r *http.Request) {
 		err := r.ParseForm()
@@ -88,16 +71,26 @@ func main() {
 		code := newGame.ID[len(newGame.ID)-5:]
 		codeMapGame[code] = newGame
 		fmt.Printf("Game with the code %s: %+v\n", code, codeMapGame[code])
+		player := newGame.JoinGame("Admin")
 
 		var data = struct {
-			Code string
-			WS   string
+			Code       string
+			WS         string
+			PlayerName string
+			PlayerID   string
 		}{
 			code,
-			fmt.Sprintf("/ws/%s", newGame.ID),
+			fmt.Sprintf("/ws/%s/%s", newGame.ID, player.ID),
+			player.Name,
+			player.ID,
 		}
 
-		waitingForStartTemplate.Execute(w, &data)
+		err = waitingForStartTemplate.Execute(w, &data)
+		if err != nil {
+			fmt.Printf("Error: %+v\n", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 	})
 
 	http.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
@@ -127,11 +120,11 @@ func main() {
 		player := game.JoinGame(playerName)
 
 		var data = struct {
-			PlayerName string
-			PlayerID   string
+			WS     string
+			Players []*Player
 		}{
-			player.Name,
-			player.ID,
+			fmt.Sprintf("/ws/%s/%s", game.ID, player.ID),
+			game.Players,
 		}
 
 		waitingForAdminTemplate.Execute(w, &data)

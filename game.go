@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/gorilla/websocket"
 	"github.com/oklog/ulid/v2"
 	"math"
 	"math/rand/v2"
@@ -12,6 +13,7 @@ type Player struct {
 	Name         string
 	Guesses      []int
 	closestGuess int
+	conn         *websocket.Conn
 }
 
 func ulidString() string {
@@ -19,7 +21,16 @@ func ulidString() string {
 }
 
 func createPlayer(name string) *Player {
-	return &Player{ID: ulidString(), Name: name, Guesses: []int{}, closestGuess: -1}
+	return &Player{
+		ID:           ulidString(),
+		Name:         name,
+		Guesses:      []int{},
+		closestGuess: -1,
+	}
+}
+
+func (p *Player) SetConn(conn *websocket.Conn) {
+	p.conn = conn
 }
 
 func (p *Player) setClosestGuess(guess int, target int) {
@@ -41,6 +52,9 @@ type Game struct {
 	MaxTries    int
 	NewPlayerCh chan Player
 	EndGameCh   chan any
+	StartGameCh chan any
+	Min         int
+	Max         int
 }
 
 var gamesDB = make(map[string]*Game)
@@ -51,12 +65,48 @@ func NewGame(min int, max int) *Game {
 		ID:          ulidString(),
 		Winner:      nil,
 		MaxTries:    3,
+		Max:         max,
+		Min:         min,
 		Players:     []*Player{},
 		target:      target,
 		NewPlayerCh: make(chan Player),
 		EndGameCh:   make(chan any),
+		StartGameCh: make(chan any),
 	}
 	gamesDB[game.ID] = game
+
+	go func() {
+		for newPlayer := range game.NewPlayerCh {
+			var data = struct {
+				PlayerID   string
+				PlayerName string
+			}{
+				newPlayer.ID,
+				newPlayer.Name,
+			}
+
+			for _, player := range game.Players {
+				if player.ID == newPlayer.ID {
+					continue
+				}
+
+				writer, err := player.conn.NextWriter(websocket.TextMessage)
+				if err != nil {
+					fmt.Printf("Error: %+v\n", err)
+					continue
+				}
+
+				err = newPlayerTemplate.Execute(writer, &data)
+				if err != nil {
+					fmt.Printf("Error Executing: %+v\n", err)
+					continue
+				}
+
+				writer.Close()
+			}
+		}
+	}()
+
 	return game
 }
 
@@ -66,11 +116,16 @@ func GetGame(gameId string) *Game {
 
 func (g *Game) JoinGame(playerName string) *Player {
 	player := createPlayer(playerName)
-	g.Players = append(g.Players, player)
 	fmt.Printf("Sending Player: %+v\n", player)
+
+	g.Players = append(g.Players, player)
 	g.NewPlayerCh <- *player
 
 	return player
+}
+
+func (g *Game) StartMatch() {
+	g.StartGameCh <- struct{}{}
 }
 
 func (g *Game) GetPlayer(playerID string) *Player {
