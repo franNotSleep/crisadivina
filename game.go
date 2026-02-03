@@ -51,7 +51,6 @@ type Game struct {
 	Winner      *Player
 	MaxTries    int
 	NewPlayerCh chan Player
-	EndGameCh   chan any
 	StartGameCh chan any
 	Min         int
 	Max         int
@@ -70,7 +69,6 @@ func NewGame(min int, max int) *Game {
 		Players:     []*Player{},
 		target:      target,
 		NewPlayerCh: make(chan Player),
-		EndGameCh:   make(chan any),
 		StartGameCh: make(chan any),
 	}
 	gamesDB[game.ID] = game
@@ -107,6 +105,10 @@ func NewGame(min int, max int) *Game {
 		}
 	}()
 
+	go func() {
+		select {}
+	}()
+
 	return game
 }
 
@@ -125,7 +127,43 @@ func (g *Game) JoinGame(playerName string) *Player {
 }
 
 func (g *Game) StartMatch() {
-	g.StartGameCh <- struct{}{}
+	selections := []int{}
+
+	for i := g.Min; i <= g.Max; i++ {
+		selections = append(selections, i)
+	}
+
+	for _, player := range g.Players {
+
+		var data = struct {
+			PlayerID          string
+			RemainingAttempts int
+			WS                string
+			Selections        []int
+			GameID            string
+		}{
+			player.ID,
+			g.MaxTries,
+			fmt.Sprintf("/ws/%s/%s", g.ID, player.ID),
+			selections,
+			g.ID,
+		}
+
+		writer, err := player.conn.NextWriter(websocket.TextMessage)
+		if err != nil {
+			fmt.Printf("Error: %+v\n", err)
+			continue
+		}
+
+		err = gameTableTemplate.Execute(writer, &data)
+		if err != nil {
+			fmt.Printf("Error Executing Game Table: %+v\n data: %+v\n", err, data)
+			continue
+		}
+
+		writer.Close()
+	}
+
 }
 
 func (g *Game) GetPlayer(playerID string) *Player {
@@ -137,35 +175,45 @@ func (g *Game) GetPlayer(playerID string) *Player {
 	return nil
 }
 
-func (g *Game) Guess(guess int, playerId string) (error, bool) {
+func (g *Game) Guess(guess int, playerId string) (bool, error) {
 	p := g.GetPlayer(playerId)
 	if p == nil {
-		return fmt.Errorf("Player with the given ID (%s) is not part of the game.", playerId), false
+		return false, fmt.Errorf("Player with the given ID (%s) is not part of the game.", playerId)
 	}
 
 	if len(p.Guesses) >= g.MaxTries {
-		return fmt.Errorf("Player can't try anymore."), false
+		return false, fmt.Errorf("Player can't try anymore.")
 	}
 
 	isCorrect := false
 
 	p.setClosestGuess(guess, g.target)
+	p.Guesses = append(p.Guesses, guess)
 
 	if guess == g.target {
-		g.endGame()
 		isCorrect = true
 	}
 
-	return nil, isCorrect
+	return isCorrect, nil
 }
 
-func (g *Game) endGame() {
+func (g *Game) HasAllPlayerGuessed() bool {
+	for _, player := range g.Players {
+		if len(player.Guesses) < g.MaxTries {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *Game) EndGame() {
 	closestGuess := g.Players[0].closestGuess
 	winner := g.Players[0]
 
 	for _, p := range g.Players[1:] {
 		closest := calcClosestGuess(p.closestGuess, closestGuess, g.target)
 		if closest == -1 {
+			g.NotifyDraw()
 			return
 		}
 
@@ -177,6 +225,63 @@ func (g *Game) endGame() {
 	}
 
 	g.Winner = winner
+	g.NotifyWinner(g.Winner)
+}
+
+func (g *Game) NotifyDraw() {
+
+	for _, player := range g.Players {
+		var data = struct {
+			RemainingAttempts int
+			Selections        []int
+		}{
+			RemainingAttempts: g.MaxTries - len(player.Guesses),
+		}
+
+		for _, selection := range player.Guesses {
+			data.Selections = append(data.Selections, selection)
+		}
+
+		writer, err := player.conn.NextWriter(websocket.TextMessage)
+		if err != nil {
+			fmt.Printf("Error: %+v\n", err)
+			continue
+		}
+
+		err = drawTableTemplate.Execute(writer, &data)
+		if err != nil {
+			fmt.Printf("Error Executing: %+v\n", err)
+			continue
+		}
+
+		writer.Close()
+	}
+}
+
+func (g *Game) NotifyWinner(winner *Player) {
+	var data = struct {
+		PlayerID   string
+		PlayerName string
+	}{
+		winner.ID,
+		winner.Name,
+	}
+
+	for _, player := range g.Players {
+		writer, err := player.conn.NextWriter(websocket.TextMessage)
+		if err != nil {
+			fmt.Printf("Error: %+v\n", err)
+			continue
+		}
+
+		err = endGameWinnerTemplate.Execute(writer, &data)
+		if err != nil {
+			fmt.Printf("Error Executing: %+v\n", err)
+			continue
+		}
+
+		writer.Close()
+	}
 }
 
 func calcClosestGuess(guess1 int, guess2 int, target int) int {

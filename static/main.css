@@ -132,7 +132,7 @@ body {
   border: 0;
   padding: 8px 16px;
   border-radius: 8px;
-  background: #7fff00;
+  background: #a2d2ff;
   color: #fff;
   font-weight: bold;
   box-shadow: rgba(0, 0, 0, 0.35) 0px 5px 15px;
@@ -141,4 +141,20 @@ body {
 
 .selection-btn:hover {
   transform: scale(1.09);
+}
+
+.selection-btn.active {
+  background: #1d3557;
+  box-shadow: rgba(0, 0, 0, 0.5) 0px 8px 20px;
+  transform: scale(1.05);
+}
+
+.table-container {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 20px;
+  gap: 12px;
+  border: 1px solid #e0e0e0;
+  box-shadow: rgba(0, 0, 0, 0.35) 0px 5px 15px;
+  border-radius: 12px;
 }

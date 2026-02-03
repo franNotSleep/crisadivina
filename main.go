@@ -31,8 +31,8 @@ func serveWs(w http.ResponseWriter, r *http.Request) {
 	game, ok := codeMapGame[code]
 
 	if !ok {
-		fmt.Printf("Game was not found.")
-		return;
+		fmt.Printf("Game was not found.\n")
+		return
 	}
 
 	p := game.GetPlayer(playerId)
@@ -44,6 +44,14 @@ func main() {
 	fs := http.FileServer(http.Dir("./static"))
 	http.Handle("/static/", http.StripPrefix("/static/", fs))
 	http.HandleFunc("/ws/{gameID}/{playerID}", serveWs)
+
+	http.HandleFunc("GET /start-match/{code}", func(w http.ResponseWriter, r *http.Request) {
+		code := r.PathValue("code")
+		game := codeMapGame[code]
+
+		game.StartMatch()
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	http.HandleFunc("POST /create-match", func(w http.ResponseWriter, r *http.Request) {
 		err := r.ParseForm()
@@ -120,7 +128,7 @@ func main() {
 		player := game.JoinGame(playerName)
 
 		var data = struct {
-			WS     string
+			WS      string
 			Players []*Player
 		}{
 			fmt.Sprintf("/ws/%s/%s", game.ID, player.ID),
@@ -162,6 +170,52 @@ func main() {
 		`, code)
 
 		w.Write([]byte(html))
+	})
+
+	http.HandleFunc("GET /guess/{gameID}/{playerID}/{code}", func(w http.ResponseWriter, r *http.Request) {
+		gameId := r.PathValue("gameID")
+		playerId := r.PathValue("playerID")
+		selection := r.PathValue("code")
+
+		code := gameId[len(gameId)-5:]
+		game := codeMapGame[code]
+		player := game.GetPlayer(playerId)
+
+		if len(player.Guesses) >= game.MaxTries {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		guess, err := strconv.Atoi(selection)
+		if err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprintf(w, "Invalid guess: %s", selection)
+			return
+		}
+
+		buttonURL := fmt.Sprintf("/guess/%s/%s/%d", game.ID, player.ID, guess)
+		buttonHTML := fmt.Sprintf(`<button hx-get="%s" class="selection-btn active" id="selection-%d">%d</button>`, buttonURL, guess, guess)
+
+		hasWon, err := game.Guess(guess, player.ID)
+
+		if hasWon {
+			game.Winner = player
+			game.NotifyWinner(player)
+			return
+		}
+
+		if game.HasAllPlayerGuessed() {
+			w.WriteHeader(http.StatusNoContent)
+			game.EndGame()
+			return
+		}
+
+		remainingAttemptsHTML := fmt.Sprintf(`
+		<p hx-swap-oob="true" id="remainingAttempts" class="play-regular">Remaining attempts: %d</p>
+		`, game.MaxTries-len(player.Guesses))
+
+		w.Write([]byte(buttonHTML))
+		w.Write([]byte(remainingAttemptsHTML))
 	})
 
 	http.HandleFunc("GET /create-match", func(w http.ResponseWriter, r *http.Request) {
