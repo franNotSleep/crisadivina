@@ -234,8 +234,10 @@ func (g *Game) NotifyDraw() {
 		var data = struct {
 			RemainingAttempts int
 			Selections        []int
+			Target            int
 		}{
 			RemainingAttempts: g.MaxTries - len(player.Guesses),
+			Target:            g.target,
 		}
 
 		for _, selection := range player.Guesses {
@@ -262,9 +264,17 @@ func (g *Game) NotifyWinner(winner *Player) {
 	var data = struct {
 		PlayerID   string
 		PlayerName string
+		Target     int
+		Players    []Player
 	}{
 		winner.ID,
 		winner.Name,
+		g.target,
+		[]Player{},
+	}
+
+	for _, player := range g.Players {
+		data.Players = append(data.Players, *player)
 	}
 
 	for _, player := range g.Players {

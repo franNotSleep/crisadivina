@@ -62,7 +62,7 @@ var (
     <h1 class="play-bold">Cris Adivina</h1>
 
     <h2 class="play-bold draw-title">
-      🤝 Draw!
+      🤝 Draw! Target <strong>{{ .Target }}</strong>
     </h2>
 
     <p class="play-regular draw-subtitle">
@@ -73,7 +73,7 @@ var (
       Remaining attempts: {{.RemainingAttempts}}
     </p>
 
-    <div class="table-container" ws-connect="{{.WS}}">
+    <div class="table-container">
 			<p class="play-regular">Selections</p>
       {{ range $selection := .Selections }}
         <button
@@ -97,6 +97,22 @@ var (
 				<img style="width:100;height:100%;" src="https://api.dicebear.com/9.x/pixel-art/svg?seed={{.PlayerID}}" />
 			</div>
 			<p class="play-regular">{{.PlayerName}}</p>
+			<p class="">{{.Target}}</p>
+
+			{{ range .Players }}
+				<div class="table-container">
+					<p><strong>{{ .Name }}</strong></p>
+					<p class="play-regular">Selections</p>
+
+					{{ range .Guesses }}
+						<button
+							hx-swap="outerHTML"
+							class="selection-btn">
+							{{ . }}
+						</button>
+					{{ end }}
+				</div>
+			{{ end }}
 		</div>
   </div>
 `))
